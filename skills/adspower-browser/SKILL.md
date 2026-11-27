@@ -127,6 +127,24 @@ All 100 Webshare Singapore Static Residential Proxies in the `212.42.201.0/24` s
   1. `api.createProxies()` and `api.updateProxy()` in `scripts/api-client.js` automatically enforce `ipchecker: "ipapi"` (and automatically upgrade any `'ip2location'` value to `'ipapi'`).
   2. Never configure or revert any `212.42.x` proxy to `ip2location`. Always verify that `ipchecker === "ipapi"` so AdsPower resolves **🇸🇬 SG (Singapore)** and keeps all browser UIs in **English (`en-US`)** across all employee machines.
 
+### 8. Mandatory Production Extension Category Isolation Standard (`AutoLab Production` — Verified 2026-11-27 — v1.8.7)
+In AdsPower, profiles assigned to `category_id: "0"` ("Use team extensions" / `ใช้ส่วนขยายของทีม`) inherit **every** extension toggled ON in `Extensions → Team`. Because AdsPower also requires an extension's Team toggle to be ON before it can run inside any Extension Category, leaving employee profiles on `category_id: "0"` causes Beta/staging extensions (e.g., `PostTracker v1.8.23` ZIP) to leak into all employee browsers and collide (double-injection) with the Chrome Web Store Production extension.
+
+- **Canonical Extension Categories:**
+  - **Production Fleet (`AutoLab Production`, `category_id: "87874"`):** Contains ONLY Production `AutoLab PostTracker` (Chrome Web Store) + `Authenticator` + `AdsPower Assistant`. **ALL employee/production profiles MUST be pinned to this category (NEVER `"0"`).**
+  - **Canary / Beta Staging (`AutoLab DevBetaTest`, `category_id: "82997"`):** Contains Beta `AutoLab PostTracker` ZIP + `Authenticator` + `AdsPower Assistant` (NEVER both Prod and Beta PostTracker in the same category).
+- **Automated Creation Guardrail (v1.8.7):**
+  - `api.createProfile()` and `api.createAutoLabProfile()` in `scripts/api-client.js` automatically call `resolveProductionExtensionCategoryId()` (5-minute cache against `GET /api/v2/category/list` matching `"AutoLab Production"` ➔ fallback `'87874'`) and enforce `sys_app_cate_id` on `/api/v1/user/create` **and** `category_id` on `/api/v2/browser-profile/update`.
+  - Any omitted or accidental `'0'` value is automatically upgraded to `AutoLab Production` (`'87874'`). Explicit non-zero overrides (e.g., `category_id: '82997'` for Beta test profiles) are preserved.
+- **Fleet Audit & Migration Tool (`scripts/sync-extension-categories.js`):**
+  - **Audit Fleet (verify 0 profiles on Team Default `"0"`):** `npm run adspower:audit-extensions` (or `node .agents/skills/adspower-browser/scripts/sync-extension-categories.js --audit`)
+  - **Dry-Run Preview:** `node .agents/skills/adspower-browser/scripts/sync-extension-categories.js --all --dry-run`
+  - **Migrate All Profiles to `AutoLab Production`:** `npm run adspower:sync-extensions -- --all`
+  - **Switch 1 Test Profile to Beta / Back to Prod:**
+    - `node .agents/skills/adspower-browser/scripts/sync-extension-categories.js --serial <NO> --category "AutoLab DevBetaTest"`
+    - `node .agents/skills/adspower-browser/scripts/sync-extension-categories.js --serial <NO> --category "AutoLab Production"`
+- **Zero-Gap Beta Rollout Invariant:** Always confirm `--audit` shows **`0` profiles on Team Default (`0`)** BEFORE toggling ON any Beta extension switch in AdsPower `Extensions → Team`.
+
 Ensure AdsPower is running (default port `50325`). Pass `--port` / `--api-key` when needed, or set the `ADS_API_KEY` environment variable before running `start`.
 
 The CLI itself supports launching the AdsPower application via API key. If the AdsPower client is installed, AdsPower headless mode can also be launched via API key.

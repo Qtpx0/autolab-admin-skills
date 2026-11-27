@@ -15,11 +15,23 @@ const {
 } = require('./admin-kit-core');
 const {
     DEFAULT_CHROME_KERNEL,
+    DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME,
+    DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID,
+    DEFAULT_BETA_EXTENSION_CATEGORY_NAME,
+    DEFAULT_BETA_EXTENSION_CATEGORY_ID,
     AUTOLAB_GOLDEN_FINGERPRINT,
     pickLatestChromeKernel,
     getLocalInstalledChromeKernels,
-    buildGoldenFingerprint
+    buildGoldenFingerprint,
+    pickExtensionCategoryId,
+    normalizeExtensionCategoryId
 } = require('./api-client');
+const {
+    parseCliArgs: parseExtSyncArgs,
+    isRateLimitedResponse,
+    resolveTargetCategory,
+    selectTargetProfiles
+} = require('./sync-extension-categories');
 
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'autolab-admin-kit-'));
@@ -132,6 +144,44 @@ const overriddenFp = buildGoldenFingerprint('159', {
 assert.strictEqual(overriddenFp.browser_kernel_config.version, '157');
 assert.deepStrictEqual(overriddenFp.random_ua.ua_version, ['157']);
 assert.deepStrictEqual(overriddenFp.random_ua.ua_system_version, ['Windows 10', 'Windows 11']);
+
+// Production Extension Category Isolation invariants (v1.8.7)
+assert.strictEqual(DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME, 'AutoLab Production');
+assert.strictEqual(DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID, '87874');
+assert.strictEqual(DEFAULT_BETA_EXTENSION_CATEGORY_NAME, 'AutoLab DevBetaTest');
+assert.strictEqual(DEFAULT_BETA_EXTENSION_CATEGORY_ID, '82997');
+
+const mockCategories = [
+    { category_id: '82997', category_name: 'AutoLab DevBetaTest', remark: 'Beta' },
+    { category_id: '87874', category_name: 'AutoLab Production', remark: 'Prod' }
+];
+assert.strictEqual(pickExtensionCategoryId(mockCategories, 'AutoLab Production'), '87874');
+assert.strictEqual(pickExtensionCategoryId(mockCategories, 'autolab production'), '87874');
+assert.strictEqual(pickExtensionCategoryId(mockCategories, 'devbetatest'), '82997');
+assert.strictEqual(pickExtensionCategoryId(mockCategories, 'NonExistent'), null);
+assert.strictEqual(pickExtensionCategoryId([], 'AutoLab Production'), null);
+
+assert.strictEqual(normalizeExtensionCategoryId(undefined, '87874'), '87874');
+assert.strictEqual(normalizeExtensionCategoryId(null, '87874'), '87874');
+assert.strictEqual(normalizeExtensionCategoryId('', '87874'), '87874');
+assert.strictEqual(normalizeExtensionCategoryId('0', '87874'), '87874');
+assert.strictEqual(normalizeExtensionCategoryId('0', '87874', { allowTeamDefault: true }), '0');
+assert.strictEqual(normalizeExtensionCategoryId('82997', '87874'), '82997');
+
+assert.strictEqual(isRateLimitedResponse({ code: -1, msg: 'Too many request per second' }), true);
+assert.strictEqual(isRateLimitedResponse({ code: 0, msg: 'Success' }), false);
+assert.deepStrictEqual(resolveTargetCategory('AutoLab Production', mockCategories), { id: '87874', name: 'AutoLab Production' });
+assert.deepStrictEqual(resolveTargetCategory('82997', mockCategories), { id: '82997', name: 'AutoLab DevBetaTest' });
+assert.deepStrictEqual(resolveTargetCategory('0', mockCategories), { id: '0', name: 'Team Default (0)' });
+
+const sampleProfiles = [
+    { profile_id: 'p1', profile_no: '1', group_name: 'Project Com', category_id: '0' },
+    { profile_id: 'p2', profile_no: '2', group_name: 'Project Q', category_id: '0' }
+];
+const parsedAll = parseExtSyncArgs(['--all', '--exclude', 'p2', '--rate-limit', '400']);
+assert.strictEqual(parsedAll.mode, 'all');
+assert.strictEqual(parsedAll.rateLimit, 400);
+assert.deepStrictEqual(selectTargetProfiles(sampleProfiles, parsedAll).map(p => p.profile_id), ['p1']);
 
 fs.rmSync(tempRoot, { recursive: true, force: true });
 console.log('PASS admin skill kit contract');

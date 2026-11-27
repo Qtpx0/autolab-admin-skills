@@ -16,6 +16,14 @@ const KERNEL_CACHE_TTL_MS = 5 * 60 * 1000;
 let CACHED_KERNEL_INFO = null;
 let CACHED_KERNEL_AT = 0;
 
+const DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME = 'AutoLab Production';
+const DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID = '87874';
+const DEFAULT_BETA_EXTENSION_CATEGORY_NAME = 'AutoLab DevBetaTest';
+const DEFAULT_BETA_EXTENSION_CATEGORY_ID = '82997';
+const CATEGORY_CACHE_TTL_MS = 5 * 60 * 1000;
+let CACHED_CATEGORIES = null;
+let CACHED_CATEGORIES_AT = 0;
+
 function getAdsPowerKey() {
     return requireCredential('adsPowerApiKey');
 }
@@ -275,28 +283,103 @@ async function resolveLatestChromeKernel({ forceRefresh = false, preferDownloade
     return String(fallback || DEFAULT_CHROME_KERNEL);
 }
 
+function pickExtensionCategoryId(categoryList = [], targetName = DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME) {
+    if (!Array.isArray(categoryList) || categoryList.length === 0) return null;
+    const normTarget = String(targetName || '').trim().toLowerCase();
+    if (!normTarget) return null;
+
+    const exact = categoryList.find(c => {
+        const name = String(c?.category_name || c?.name || '').trim().toLowerCase();
+        return name === normTarget;
+    });
+    if (exact && (exact.category_id || exact.id)) {
+        return String(exact.category_id || exact.id);
+    }
+
+    const partial = categoryList.find(c => {
+        const name = String(c?.category_name || c?.name || '').trim().toLowerCase();
+        return name.includes(normTarget);
+    });
+    return partial && (partial.category_id || partial.id)
+        ? String(partial.category_id || partial.id)
+        : null;
+}
+
+function normalizeExtensionCategoryId(
+    explicitId,
+    resolvedProductionId = DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID,
+    { allowTeamDefault = false } = {}
+) {
+    const raw = explicitId !== undefined && explicitId !== null ? String(explicitId).trim() : '';
+    if (raw && (raw !== '0' || allowTeamDefault)) {
+        return raw;
+    }
+    return String(resolvedProductionId || DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID);
+}
+
+async function resolveProductionExtensionCategoryId({
+    forceRefresh = false,
+    targetName = DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME,
+    fallback = DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID
+} = {}) {
+    const now = Date.now();
+    if (!forceRefresh && CACHED_CATEGORIES && (now - CACHED_CATEGORIES_AT) < CATEGORY_CACHE_TTL_MS) {
+        const cached = pickExtensionCategoryId(CACHED_CATEGORIES, targetName);
+        if (cached) return cached;
+    }
+
+    try {
+        const res = await request('/api/v2/category/list?page=1&limit=100', 'GET');
+        const list = Array.isArray(res?.list) ? res.list : [];
+        if (list.length > 0) {
+            CACHED_CATEGORIES = list;
+            CACHED_CATEGORIES_AT = now;
+            const found = pickExtensionCategoryId(list, targetName);
+            if (found) return found;
+        }
+    } catch (e) {}
+
+    return String(fallback || DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID);
+}
+
 module.exports = {
     getActivePort,
     sleep: (ms) => new Promise(r => setTimeout(r, ms)),
     DEFAULT_CHROME_KERNEL,
+    DEFAULT_PRODUCTION_EXTENSION_CATEGORY_NAME,
+    DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID,
+    DEFAULT_BETA_EXTENSION_CATEGORY_NAME,
+    DEFAULT_BETA_EXTENSION_CATEGORY_ID,
     AUTOLAB_GOLDEN_FINGERPRINT,
     pickLatestChromeKernel,
     getLocalInstalledChromeKernels,
     buildGoldenFingerprint,
     resolveLatestChromeKernel,
+    pickExtensionCategoryId,
+    normalizeExtensionCategoryId,
+    resolveProductionExtensionCategoryId,
 
     // 1. Profile Operations
     listProfiles: (query = {}) => request('/api/v1/user/list?' + new URLSearchParams(query).toString()),
+    listProfilesV2: (payload = { page: 1, limit: 200 }) => request('/api/v2/browser-profile/list', 'POST', payload),
     getProfile: (profile_id) => request(`/api/v1/user/list?profile_id=${profile_id}`),
     createProfile: async (data = {}) => {
-        const fp = data.fingerprint_config || {};
+        const { allowTeamDefault = false, category_id, sys_app_cate_id, ...rest } = data || {};
+        const fp = rest.fingerprint_config || {};
         const hasExplicitKernel = Boolean(fp.browser_kernel_config && fp.browser_kernel_config.version);
         const hasExplicitUaVer = Boolean(fp.random_ua && Array.isArray(fp.random_ua.ua_version) && fp.random_ua.ua_version.length > 0);
         const latestKernel = (hasExplicitKernel && hasExplicitUaVer)
             ? fp.browser_kernel_config.version
             : await resolveLatestChromeKernel();
+
+        const explicitCat = category_id !== undefined && category_id !== null ? category_id : sys_app_cate_id;
+        const needsProdResolve = !explicitCat || (String(explicitCat).trim() === '0' && !allowTeamDefault);
+        const resolvedProdCatId = needsProdResolve ? await resolveProductionExtensionCategoryId() : DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID;
+        const targetCategoryId = normalizeExtensionCategoryId(explicitCat, resolvedProdCatId, { allowTeamDefault });
+
         const payload = {
-            ...data,
+            ...rest,
+            sys_app_cate_id: targetCategoryId,
             fingerprint_config: buildGoldenFingerprint(latestKernel, fp)
         };
         return request('/api/v1/user/create', 'POST', payload);
@@ -370,7 +453,18 @@ module.exports = {
      * Enforces Strict Group Proxy Isolation: automatically allocates from the group's dedicated proxy pool.
      * Includes built-in rate-limit safety pause (1300ms) for reliable batch operations.
      */
-    createAutoLabProfile: async function({ name, group_id = '0', proxyid = null, user_proxy_config = null, remark = '', tabs = [], fingerprint_config = null }) {
+    createAutoLabProfile: async function({
+        name,
+        group_id = '0',
+        proxyid = null,
+        user_proxy_config = null,
+        remark = '',
+        tabs = [],
+        fingerprint_config = null,
+        category_id = null,
+        sys_app_cate_id = null,
+        allowTeamDefault = false
+    }) {
         const fpOverrides = fingerprint_config || {};
         const hasExplicitKernel = Boolean(fpOverrides.browser_kernel_config && fpOverrides.browser_kernel_config.version);
         const hasExplicitUaVer = Boolean(fpOverrides.random_ua && Array.isArray(fpOverrides.random_ua.ua_version) && fpOverrides.random_ua.ua_version.length > 0);
@@ -378,10 +472,16 @@ module.exports = {
             ? fpOverrides.browser_kernel_config.version
             : await resolveLatestChromeKernel();
 
+        const explicitCat = category_id !== undefined && category_id !== null ? category_id : sys_app_cate_id;
+        const needsProdResolve = !explicitCat || (String(explicitCat).trim() === '0' && !allowTeamDefault);
+        const resolvedProdCatId = needsProdResolve ? await resolveProductionExtensionCategoryId() : DEFAULT_PRODUCTION_EXTENSION_CATEGORY_ID;
+        const targetCategoryId = normalizeExtensionCategoryId(explicitCat, resolvedProdCatId, { allowTeamDefault });
+
         const payload = {
             name,
             group_id: String(group_id),
             remark,
+            sys_app_cate_id: targetCategoryId,
             fingerprint_config: buildGoldenFingerprint(latestKernel, fpOverrides)
         };
 
@@ -420,6 +520,7 @@ module.exports = {
             try {
                 await request('/api/v2/browser-profile/update', 'POST', {
                     profile_id: profileId,
+                    category_id: targetCategoryId,
                     launch_args: mergeLaunchArgs([])
                 });
             } catch (e) {
@@ -432,6 +533,12 @@ module.exports = {
         return createRes;
     },
     updateProfile: (data) => request('/api/v1/user/update', 'POST', data),
+    listExtensionCategories: (page = 1, limit = 100) => request(`/api/v2/category/list?page=${page}&limit=${limit}`, 'GET'),
+    setProfileExtensionCategory: (profile_id, category_id) => request(
+        '/api/v2/browser-profile/update',
+        'POST',
+        { profile_id: String(profile_id), category_id: String(category_id) }
+    ),
     persistAutoPostLaunchArgs: (profile_id, existingArgs = []) => request(
         '/api/v2/browser-profile/update',
         'POST',

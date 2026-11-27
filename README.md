@@ -1,6 +1,6 @@
 # 🚀 AutoLab Official Admin Skills Kit
 
-[![Version](https://img.shields.io/badge/version-1.8.6-blue.svg?style=flat-square)](manifest.json)
+[![Version](https://img.shields.io/badge/version-1.8.7-blue.svg?style=flat-square)](manifest.json)
 [![Scale](https://img.shields.io/badge/scale-20%20Seats%20%7C%20308%20Profiles%20%7C%20100%20Proxies-success.svg?style=flat-square)](#)
 [![Proxy](https://img.shields.io/badge/proxy-Webshare%20Static%20Residential-orange.svg?style=flat-square)](#)
 [![Anti--Detect](https://img.shields.io/badge/browser-AdsPower%20Local%20API-purple.svg?style=flat-square)](#)
@@ -59,6 +59,8 @@ https://github.com/Qtpx0/autolab-admin-skills.git
 | 🩺 **ตรวจสุขภาพ Proxy ทั้งพูล** | `node .agents/skills/webshare-proxy/scripts/audit-proxy-pool.js` | เช็ค 100 IPs สู่ Meta Edge + Spamhaus ใน 5 วิ |
 | 🛡️ **ตรวจสถานะเคอร์เนลจริงทั้งฟลีต** | `npm run adspower:audit-kernel` | สแกนตรวจเคอร์เนลจริง + UA รายกลุ่ม (308 จอ) ผ่าน API v2 |
 | 🔄 **ซิงค์เคอร์เนลสู่ Chrome ล่าสุดทั้งฟลีต** | `npm run adspower:sync-kernel -- --all` | Auto-detect เคอร์เนล Chrome ล่าสุด + สุ่ม Minor Build แท้ พร้อมตรวจ Before/After |
+| 🧩 **ตรวจหมวดส่วนขยายทั้งฟลีต** | `npm run adspower:audit-extensions` | ตรวจว่าไม่มีโปรไฟล์ค้างที่ Team Default (`0`) ก่อนเปิดสวิตช์ส่วนขยาย Beta |
+| 🧩 **ย้ายฟลีตเข้าหมวด Production** | `npm run adspower:sync-extensions -- --all` | ผูกทุกโปรไฟล์เข้าหมวด `AutoLab Production` (`87874`) พร้อม Verify หลังย้าย |
 | 🚀 **เสกโปรไฟล์พนักงานใหม่** | `node .agents/skills/adspower-browser/scripts/provision-project.js <ชื่อกลุ่ม> [15]` | สร้างกลุ่ม + 15 จอ + ผูกพ็อกซี่ Round-Robin |
 | 👥 **เสกฟลีตพนักงาน 11 คน (165 จอ)** | `node .agents/skills/adspower-browser/scripts/provision-fleet-11.js` | สคริปต์เสก 11 ทีมพร้อมกัน คุม Proxy ID 51–100 |
 | ⚖️ **เกลี่ยสมดุลพ็อกซี่ 5 ตัว/ทีม** | `node .agents/skills/adspower-browser/scripts/rebalance-proxies-to-5.js` | ปรับสมดุล 20 ทีมให้ได้คนละ 5 IPs ตามโมเดลบ้าน |
@@ -109,6 +111,10 @@ node .agents/skills/adspower-browser/scripts/test-admin-skill-kit.js
 
 ## 📜 บันทึกการเปลี่ยนแปลง (Changelog Highlights)
 
+* **v1.8.7 (2026-11-27):**
+  * บังคับมาตรฐาน **Production Extension Category Isolation (`AutoLab Production`, `category_id: "87874"`)** ใน `createProfile()` และ `createAutoLabProfile()` (`api-client.js`) เพื่อไม่ให้โปรไฟล์ใหม่ตกไปใช้ Team Default (`0`) และกันส่วนขยาย Beta (`AutoLab DevBetaTest`, `82997`) ไหลเข้าเครื่องพนักงาน
+  * เพิ่มสคริปต์ `sync-extension-categories.js` (`npm run adspower:audit-extensions` / `npm run adspower:sync-extensions`) สำหรับตรวจและย้ายหมวดหมู่ส่วนขยายทั้งฟลีตแบบ Zero-Gap + Post-Migration Audit
+  * เพิ่ม KI Patch: `2026-11-27-adspower-production-extension-category-isolation.md`
 * **v1.8.6 (2026-11-27):**
   * เพิ่ม **Dynamic Latest Chrome Kernel Auto-Resolution** (`resolveLatestChromeKernel()` + แคช 5 นาที + Fallback 2 ชั้น `cwd_global` ➔ `DEFAULT_CHROME_KERNEL: '158'`) ใน `api-client.js` ให้ `createProfile()` และ `createAutoLabProfile()` สร้างโปรไฟล์ใหม่เป็น Chrome เวอร์ชันล่าสุดของ AdsPower อัตโนมัติโดยไม่ต้องแก้เลข Hardcode ทุกรอบ
   * ผสาน auto-detect ใน `sync-user-agents.js` ให้ใช้ Single Source of Truth ร่วมกับ `api-client.js` และแสดง Local Kernel Notice หากเครื่องท้องถิ่นยังไม่ได้กดดาวน์โหลดเคอร์เนลรุ่นล่าสุด

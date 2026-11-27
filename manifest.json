@@ -1,6 +1,6 @@
 {
   "package": "autolab-admin-skills",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "skills": ["adspower-browser", "webshare-proxy"],
   "preserve": [
     "references/local-overrides.md",
@@ -23,6 +23,7 @@
     "2026-10-24-adspower-strict-group-proxy-isolation-guard.md",
     "2026-10-24-adspower-dual-key-auto-failover-multi-account.md",
     "2026-11-03-adspower-ipapi-checker-212-42-geoip-fix.md",
-    "2026-11-27-adspower-dynamic-latest-chrome-kernel.md"
+    "2026-11-27-adspower-dynamic-latest-chrome-kernel.md",
+    "2026-11-27-adspower-production-extension-category-isolation.md"
   ]
 }

@@ -50,6 +50,7 @@ When creating a browser profile for AutoLab automation, `fingerprint_config` MUS
 - `webrtc: "replace"` (Shields WebRTC with proxy IP)
 - `automatic_timezone: "1"`, `location_switch: "1"`, `language_switch: "1"`, `page_language_switch: "1"`
 - `canvas: "1"`, `webgl_image: "1"`, `media_devices: "1"`, `client_rects: "1"`, `speech_switch: "1"`
+- **Production Extension Category Isolation (v1.8.7):** Always pin production profiles to **`AutoLab Production`** (`category_id` / `sys_app_cate_id: "87874"`, never `"0"` Team Default) so Beta extensions (`AutoLab DevBetaTest`, `"82997"`) cannot leak into employee browsers.
 
 Or call `api.createAutoLabProfile({ name, group_id, proxyid })` from `scripts/api-client.js`.
 
