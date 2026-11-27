@@ -17,47 +17,37 @@ const api = require('./api-client');
 
 
 function getInstalledKernels() {
-    try {
-        const cwdGlobal = path.join(process.env.APPDATA || '', 'adspower_global', 'cwd_global');
-        if (fs.existsSync(cwdGlobal)) {
-            const entries = fs.readdirSync(cwdGlobal, { withFileTypes: true });
-            const kernels = [];
-            for (const ent of entries) {
-                if (ent.isDirectory() && ent.name.startsWith('chrome_')) {
-                    kernels.push(ent.name.replace('chrome_', ''));
-                }
-            }
-            if (kernels.length > 0) {
-                return kernels.sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
-            }
-        }
-    } catch (e) {}
-    return ['153', '152', '150'];
+    const local = api.getLocalInstalledChromeKernels();
+    return local.length > 0 ? local : [api.DEFAULT_CHROME_KERNEL];
 }
 
-async function getLatestDownloadedKernel() {
+async function getLatestKernelDetails() {
     try {
         const res = await api.listKernels();
-        if (res && res.list) {
-            const downloadedChrome = res.list
-                .filter(k => k.kernel_type === 'Chrome' && k.is_downloaded)
-                .map(k => parseInt(k.kernel, 10))
-                .filter(n => !isNaN(n))
-                .sort((a, b) => b - a);
-            if (downloadedChrome.length > 0) {
-                return String(downloadedChrome[0]);
-            }
+        const info = api.pickLatestChromeKernel(res && res.list ? res.list : []);
+        if (info.latest) {
+            return info;
         }
     } catch (e) {
         // Fallback to filesystem detection
     }
     const local = getInstalledKernels();
-    return local[0] || '153';
+    const fallback = local[0] || api.DEFAULT_CHROME_KERNEL;
+    return {
+        latest: fallback,
+        latestDownloaded: fallback,
+        isLatestDownloaded: true
+    };
+}
+
+async function getLatestDownloadedKernel() {
+    const info = await getLatestKernelDetails();
+    return info.latest || info.latestDownloaded || api.DEFAULT_CHROME_KERNEL;
 }
 
 const ASSIGNED_FLEET_UAS = new Set();
 
-function generateRealisticUA(majorVer = '154') {
+function generateRealisticUA(majorVer = api.DEFAULT_CHROME_KERNEL) {
     const major = parseInt(majorVer, 10);
     // Base branch calibration matching real Chromium releases and AdsPower synthesizer:
     // 150 = ~7870, 152 = ~7970, 153 = ~8010, 154 = ~8035 (e.g. 8037.57), 155 = ~8059
@@ -245,13 +235,18 @@ async function main() {
         return;
     }
 
+    let detectedKernelInfo = null;
     if (!opts.targetKernel) {
-        opts.targetKernel = await getLatestDownloadedKernel();
+        detectedKernelInfo = await getLatestKernelDetails();
+        opts.targetKernel = detectedKernelInfo.latest;
     }
 
     console.log('========================================================================================');
     console.log('🛡️  [AutoLab] Universal User-Agent & Kernel Integrity Manager (v2.1)');
-    console.log(`🎯 Active Target Kernel : Chrome ${opts.targetKernel} (Auto-detected latest)`);
+    console.log(`🎯 Active Target Kernel : Chrome ${opts.targetKernel} (${detectedKernelInfo ? 'Auto-detected latest' : 'Manual override'})`);
+    if (detectedKernelInfo && !detectedKernelInfo.isLatestDownloaded) {
+        console.log(`⚠️  Local Kernel Notice  : Chrome ${detectedKernelInfo.latest} ออกใหม่แล้ว แต่เครื่องนี้เพิ่งดาวน์โหลดถึง Chrome ${detectedKernelInfo.latestDownloaded || 'Unknown'} (แนะนำกดดาวน์โหลดใน การตั้งค่าท้องถิ่น)`);
+    }
     console.log(`⏱️  API Rate Limit Guard: ${opts.rateLimit}ms`);
     if (opts.dryRun) console.log('🔍 DRY-RUN MODE: No changes will be applied.');
     console.log('========================================================================================\n');

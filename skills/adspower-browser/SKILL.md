@@ -80,22 +80,23 @@ AdsPower rotates its Local API port upon restart. AutoLab uses zero-config direc
 - For MCP servers: use `scripts/mcp-runner.js` instead of static hardcoded ports in IDE configurations.
 - Full details and configuration examples: see [references/mcp-and-local-api-runtime.md](references/mcp-and-local-api-runtime.md).
 
-### 4. Mandatory Kernel & User-Agent Integrity Standard (Verified 2026-10-14)
+### 4. Mandatory Kernel & User-Agent Integrity Standard (Verified 2026-11-27 — v1.8.6)
 Modern anti-fraud systems and detection engines (e.g. BrowserScan, Meta Risk Engine) do not rely solely on the HTTP `User-Agent` header; they inspect deep hardware rendering capabilities via **WebGPU / WebGL APIs**.
 
-* **Root Cause of Fingerprint Drift:** When AdsPower upgrades the local browser engine (e.g. to SunBrowser Kernel 154), older profiles keep their static User-Agent (e.g. Chrome 128–153) because anti-detect browsers intentionally freeze UAs to protect active Facebook sessions from overnight shift alerts. If the kernel and UA drift apart, BrowserScan flags *"Your browser version and User Agent do not match"*.
+* **Root Cause of Fingerprint Drift:** When AdsPower upgrades the local browser engine (e.g. to SunBrowser Kernel 158+), older profiles keep their static User-Agent because anti-detect browsers intentionally freeze UAs to protect active Facebook sessions from overnight shift alerts. If the kernel and UA drift apart, BrowserScan flags *"Your browser version and User Agent do not match"*.
+* **Dynamic Latest Chrome Kernel Auto-Resolution (v1.8.6):** `api.createProfile()` and `api.createAutoLabProfile()` in `scripts/api-client.js` automatically call `resolveLatestChromeKernel()` (5-minute cache against `/api/v2/browser-profile/kernels` ➔ fallback to local `cwd_global/chrome_*` ➔ fallback `DEFAULT_CHROME_KERNEL = '158'`) so every newly created profile stays on the latest SunBrowser Chrome version automatically with zero manual version bumps. Explicit caller overrides in `fingerprint_config` are preserved.
 * **Safety Invariant:** Updating the profile's User-Agent string to match the current Kernel does NOT clear SQLite cookies, passwords, or session tokens. Facebook login remains 100% intact.
 * **AutoLab Universal Sync Tool (v2.1):** Use `scripts/sync-user-agents.js` (or NPM scripts) to audit and align profiles without launching any GUI windows:
   - **Real Audit Fleet (Per Group & Employee):** `npm run adspower:audit-kernel` (or `node scripts/sync-user-agents.js --audit`)
   - **Single Profile:** `node scripts/sync-user-agents.js --serial 3` (or `--id <profileId>`)
   - **Specific Team Group:** `node scripts/sync-user-agents.js --group "Project F"`
-  - **Fleet-wide Background Sync (All 308 Profiles):** `npm run adspower:sync-kernel -- --all`
+  - **Fleet-wide Background Sync (All Active Profiles):** `npm run adspower:sync-kernel -- --all`
   - **Resume from Profile Index:** `--start <index>` (e.g. `--start 115` resumes seamlessly if interrupted)
   - **High-Speed Fast Mode:** `--no-snapshot` (0ms pre-check bypass, completing 300+ profiles in ~40s)
   - **Rate Limit Customization:** `--rate-limit 250` (default: 250ms for local API)
-  - **Target Version Override:** `--kernel 154` (auto-detects highest downloaded kernel by default)
+  - **Target Version Override:** `--kernel 158` (auto-detects highest Chrome kernel available in AdsPower by default, and displays a Local Kernel Notice if the local machine has not downloaded it yet)
   - **Dry-run Preview:** `--dry-run`
-* **Wide-Spectrum Dynamic Chromium Synthesizer:** Replaced legacy static build arrays with a continuous branch synthesizer (e.g. Chrome 154 branch `8025`–`8048`, patch `15`–`185`, plus collision-guard Set). Across 308 fleet profiles, yields ~300 unique, authentic Chromium signatures with zero collisions.
+* **Wide-Spectrum Dynamic Chromium Synthesizer:** Replaced legacy static build arrays with a continuous branch synthesizer (`base = 7900 + (major - 150) * 38`, plus collision-guard Set). Across 350+ fleet profiles, yields unique, authentic Chromium signatures with near-zero collisions.
 * **Before & After Verification:** By default, sync mode automatically queries profile UAs via AdsPower API post-update to assert 100% fidelity. Fast mode (`--no-snapshot`) skips pre/post verification passes when immediate execution is required.
 
 ### 5. Mandatory Group Proxy Isolation Standard & Zero Cross-Team Binding Guard (Verified 2026-10-24)

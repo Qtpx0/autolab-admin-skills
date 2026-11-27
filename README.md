@@ -1,6 +1,6 @@
 # 🚀 AutoLab Official Admin Skills Kit
 
-[![Version](https://img.shields.io/badge/version-1.8.5-blue.svg?style=flat-square)](manifest.json)
+[![Version](https://img.shields.io/badge/version-1.8.6-blue.svg?style=flat-square)](manifest.json)
 [![Scale](https://img.shields.io/badge/scale-20%20Seats%20%7C%20308%20Profiles%20%7C%20100%20Proxies-success.svg?style=flat-square)](#)
 [![Proxy](https://img.shields.io/badge/proxy-Webshare%20Static%20Residential-orange.svg?style=flat-square)](#)
 [![Anti--Detect](https://img.shields.io/badge/browser-AdsPower%20Local%20API-purple.svg?style=flat-square)](#)
@@ -58,7 +58,7 @@ https://github.com/Qtpx0/autolab-admin-skills.git
 | :--- | :--- | :--- |
 | 🩺 **ตรวจสุขภาพ Proxy ทั้งพูล** | `node .agents/skills/webshare-proxy/scripts/audit-proxy-pool.js` | เช็ค 100 IPs สู่ Meta Edge + Spamhaus ใน 5 วิ |
 | 🛡️ **ตรวจสถานะเคอร์เนลจริงทั้งฟลีต** | `npm run adspower:audit-kernel` | สแกนตรวจเคอร์เนลจริง + UA รายกลุ่ม (308 จอ) ผ่าน API v2 |
-| 🔄 **ซิงค์เคอร์เนลสู่ Chrome 153 ทั้งฟลีต** | `npm run adspower:sync-kernel -- --all` | สุ่ม Minor Build แท้สู่ Chrome 153 พร้อมตรวจ Before/After |
+| 🔄 **ซิงค์เคอร์เนลสู่ Chrome ล่าสุดทั้งฟลีต** | `npm run adspower:sync-kernel -- --all` | Auto-detect เคอร์เนล Chrome ล่าสุด + สุ่ม Minor Build แท้ พร้อมตรวจ Before/After |
 | 🚀 **เสกโปรไฟล์พนักงานใหม่** | `node .agents/skills/adspower-browser/scripts/provision-project.js <ชื่อกลุ่ม> [15]` | สร้างกลุ่ม + 15 จอ + ผูกพ็อกซี่ Round-Robin |
 | 👥 **เสกฟลีตพนักงาน 11 คน (165 จอ)** | `node .agents/skills/adspower-browser/scripts/provision-fleet-11.js` | สคริปต์เสก 11 ทีมพร้อมกัน คุม Proxy ID 51–100 |
 | ⚖️ **เกลี่ยสมดุลพ็อกซี่ 5 ตัว/ทีม** | `node .agents/skills/adspower-browser/scripts/rebalance-proxies-to-5.js` | ปรับสมดุล 20 ทีมให้ได้คนละ 5 IPs ตามโมเดลบ้าน |
@@ -109,6 +109,10 @@ node .agents/skills/adspower-browser/scripts/test-admin-skill-kit.js
 
 ## 📜 บันทึกการเปลี่ยนแปลง (Changelog Highlights)
 
+* **v1.8.6 (2026-11-27):**
+  * เพิ่ม **Dynamic Latest Chrome Kernel Auto-Resolution** (`resolveLatestChromeKernel()` + แคช 5 นาที + Fallback 2 ชั้น `cwd_global` ➔ `DEFAULT_CHROME_KERNEL: '158'`) ใน `api-client.js` ให้ `createProfile()` และ `createAutoLabProfile()` สร้างโปรไฟล์ใหม่เป็น Chrome เวอร์ชันล่าสุดของ AdsPower อัตโนมัติโดยไม่ต้องแก้เลข Hardcode ทุกรอบ
+  * ผสาน auto-detect ใน `sync-user-agents.js` ให้ใช้ Single Source of Truth ร่วมกับ `api-client.js` และแสดง Local Kernel Notice หากเครื่องท้องถิ่นยังไม่ได้กดดาวน์โหลดเคอร์เนลรุ่นล่าสุด
+  * เพิ่ม KI Patch: `2026-11-27-adspower-dynamic-latest-chrome-kernel.md`
 * **v1.8.5 (2026-11-03):**
   * บังคับล็อก `ipchecker: "ipapi"` ใน `api-client.js`, `sync-proxies-in-place.js`, `swap-proxy-country.js` และ `resequence-reserve-proxies.js` ป้องกันบั๊กฐานข้อมูล `ip2location` มอง IP สิงคโปร์ `212.42.201.0/24` เป็นประเทศลิทัวเนีย (`LT`) จนทำให้เมนูเบราว์เซอร์เพี้ยนเป็นภาษาลิทัวเนีย
   * เพิ่ม KI Patch: `2026-11-03-adspower-ipapi-checker-212-42-geoip-fix.md`

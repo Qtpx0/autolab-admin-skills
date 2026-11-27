@@ -1,4 +1,6 @@
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const {
     AUTOLAB_BACKGROUND_FLAGS,
     mergeLaunchArgs,
@@ -9,6 +11,10 @@ const {
 
 let CACHED_PORT = null;
 const DEFAULT_PORTS = [14555, 13659, 50325, 6288, 2860, 13249];
+const DEFAULT_CHROME_KERNEL = '158';
+const KERNEL_CACHE_TTL_MS = 5 * 60 * 1000;
+let CACHED_KERNEL_INFO = null;
+let CACHED_KERNEL_AT = 0;
 
 function getAdsPowerKey() {
     return requireCredential('adsPowerApiKey');
@@ -161,29 +167,137 @@ const AUTOLAB_GOLDEN_FINGERPRINT = {
     speech_switch: '1',
     browser_kernel_config: {
         type: 'chrome',
-        version: '156'
+        version: DEFAULT_CHROME_KERNEL
     },
     random_ua: {
         ua_system_version: ['Windows 10', 'Windows 11'],
-        ua_version: ['156']
+        ua_version: [DEFAULT_CHROME_KERNEL]
     }
 };
+
+function pickLatestChromeKernel(kernelList = []) {
+    if (!Array.isArray(kernelList)) {
+        return { latest: null, latestDownloaded: null, isLatestDownloaded: false };
+    }
+    const chromeItems = kernelList
+        .filter(k => k && String(k.kernel_type || '').toLowerCase() === 'chrome')
+        .map(k => ({
+            major: parseInt(k.kernel, 10),
+            version: String(k.kernel),
+            isDownloaded: Boolean(k.is_downloaded)
+        }))
+        .filter(k => !Number.isNaN(k.major))
+        .sort((a, b) => b.major - a.major);
+
+    if (chromeItems.length === 0) {
+        return { latest: null, latestDownloaded: null, isLatestDownloaded: false };
+    }
+
+    const latest = chromeItems[0].version;
+    const downloaded = chromeItems.find(k => k.isDownloaded);
+    return {
+        latest,
+        latestDownloaded: downloaded ? downloaded.version : null,
+        isLatestDownloaded: chromeItems[0].isDownloaded
+    };
+}
+
+function getLocalInstalledChromeKernels(cwdGlobalPath = path.join(process.env.APPDATA || '', 'adspower_global', 'cwd_global')) {
+    try {
+        if (cwdGlobalPath && fs.existsSync(cwdGlobalPath)) {
+            const entries = fs.readdirSync(cwdGlobalPath, { withFileTypes: true });
+            const kernels = [];
+            for (const ent of entries) {
+                if (ent.isDirectory() && ent.name.startsWith('chrome_')) {
+                    const ver = ent.name.replace('chrome_', '');
+                    if (!Number.isNaN(parseInt(ver, 10))) {
+                        kernels.push(ver);
+                    }
+                }
+            }
+            if (kernels.length > 0) {
+                return kernels.sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+            }
+        }
+    } catch (e) {}
+    return [];
+}
+
+function buildGoldenFingerprint(kernelVersion = DEFAULT_CHROME_KERNEL, overrides = {}) {
+    const ver = String(kernelVersion || DEFAULT_CHROME_KERNEL);
+    const overrideKernel = overrides && overrides.browser_kernel_config ? overrides.browser_kernel_config : {};
+    const overrideRandomUa = overrides && overrides.random_ua ? overrides.random_ua : {};
+    return {
+        ...AUTOLAB_GOLDEN_FINGERPRINT,
+        ...(overrides || {}),
+        browser_kernel_config: {
+            ...AUTOLAB_GOLDEN_FINGERPRINT.browser_kernel_config,
+            version: ver,
+            ...overrideKernel
+        },
+        random_ua: {
+            ...AUTOLAB_GOLDEN_FINGERPRINT.random_ua,
+            ua_version: [ver],
+            ...overrideRandomUa
+        }
+    };
+}
+
+async function resolveLatestChromeKernel({ forceRefresh = false, preferDownloaded = false, fallback = DEFAULT_CHROME_KERNEL } = {}) {
+    const now = Date.now();
+    if (!forceRefresh && CACHED_KERNEL_INFO && (now - CACHED_KERNEL_AT) < KERNEL_CACHE_TTL_MS) {
+        if (preferDownloaded && CACHED_KERNEL_INFO.latestDownloaded) {
+            return CACHED_KERNEL_INFO.latestDownloaded;
+        }
+        if (CACHED_KERNEL_INFO.latest) {
+            return CACHED_KERNEL_INFO.latest;
+        }
+    }
+
+    try {
+        const res = await request('/api/v2/browser-profile/kernels', 'GET');
+        const info = pickLatestChromeKernel(res && res.list ? res.list : []);
+        if (info.latest) {
+            CACHED_KERNEL_INFO = info;
+            CACHED_KERNEL_AT = now;
+            if (preferDownloaded && info.latestDownloaded) {
+                return info.latestDownloaded;
+            }
+            return info.latest;
+        }
+    } catch (e) {}
+
+    const local = getLocalInstalledChromeKernels();
+    if (local.length > 0) {
+        return local[0];
+    }
+
+    return String(fallback || DEFAULT_CHROME_KERNEL);
+}
 
 module.exports = {
     getActivePort,
     sleep: (ms) => new Promise(r => setTimeout(r, ms)),
+    DEFAULT_CHROME_KERNEL,
     AUTOLAB_GOLDEN_FINGERPRINT,
+    pickLatestChromeKernel,
+    getLocalInstalledChromeKernels,
+    buildGoldenFingerprint,
+    resolveLatestChromeKernel,
 
     // 1. Profile Operations
     listProfiles: (query = {}) => request('/api/v1/user/list?' + new URLSearchParams(query).toString()),
     getProfile: (profile_id) => request(`/api/v1/user/list?profile_id=${profile_id}`),
-    createProfile: (data) => {
+    createProfile: async (data = {}) => {
+        const fp = data.fingerprint_config || {};
+        const hasExplicitKernel = Boolean(fp.browser_kernel_config && fp.browser_kernel_config.version);
+        const hasExplicitUaVer = Boolean(fp.random_ua && Array.isArray(fp.random_ua.ua_version) && fp.random_ua.ua_version.length > 0);
+        const latestKernel = (hasExplicitKernel && hasExplicitUaVer)
+            ? fp.browser_kernel_config.version
+            : await resolveLatestChromeKernel();
         const payload = {
             ...data,
-            fingerprint_config: {
-                ...AUTOLAB_GOLDEN_FINGERPRINT,
-                ...(data.fingerprint_config || {})
-            }
+            fingerprint_config: buildGoldenFingerprint(latestKernel, fp)
         };
         return request('/api/v1/user/create', 'POST', payload);
     },
@@ -256,12 +370,19 @@ module.exports = {
      * Enforces Strict Group Proxy Isolation: automatically allocates from the group's dedicated proxy pool.
      * Includes built-in rate-limit safety pause (1300ms) for reliable batch operations.
      */
-    createAutoLabProfile: async function({ name, group_id = '0', proxyid = null, user_proxy_config = null, remark = '', tabs = [] }) {
+    createAutoLabProfile: async function({ name, group_id = '0', proxyid = null, user_proxy_config = null, remark = '', tabs = [], fingerprint_config = null }) {
+        const fpOverrides = fingerprint_config || {};
+        const hasExplicitKernel = Boolean(fpOverrides.browser_kernel_config && fpOverrides.browser_kernel_config.version);
+        const hasExplicitUaVer = Boolean(fpOverrides.random_ua && Array.isArray(fpOverrides.random_ua.ua_version) && fpOverrides.random_ua.ua_version.length > 0);
+        const latestKernel = (hasExplicitKernel && hasExplicitUaVer)
+            ? fpOverrides.browser_kernel_config.version
+            : await resolveLatestChromeKernel();
+
         const payload = {
             name,
             group_id: String(group_id),
             remark,
-            fingerprint_config: { ...AUTOLAB_GOLDEN_FINGERPRINT }
+            fingerprint_config: buildGoldenFingerprint(latestKernel, fpOverrides)
         };
 
         // Enforce Strict Group Proxy Isolation Guard
